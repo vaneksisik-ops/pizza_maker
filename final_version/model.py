@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 import read
 import view
@@ -17,65 +18,85 @@ def get_price(menu_prices, item_id):
     return 0
 
 
-def authenticate_user():
-    users = read.read_json_from_archive("users.json", [])
-    choice = view.ask_auth_choice()
+async def authenticate_user():
+    users = await asyncio.to_thread(read.read_json_from_archive, "users.json", [])
+    choice = await view.ask_auth_choice()
 
     if choice == "1":
-        new_username, new_password = view.ask_registration()
+        new_username, new_password = await view.ask_registration()
         new_user = {
             "username": new_username,
-            "password": hash_password(new_password)
+            "password": hash_password(new_password),
         }
         users.append(new_user)
-        read.write_json_to_archive("users.json", users)
-        view.show_message(f"Аккаунт {new_username} успешно создан и авторизован!")
+        await asyncio.to_thread(read.write_json_to_archive, "users.json", users)
+        await view.show_message(
+            f"Аккаунт {new_username} успешно создан и авторизован!"
+        )
         return new_username
 
     elif choice.strip() != "":
-        password = view.ask_password()
+        password = await view.ask_password()
         hashed_pw = hash_password(password)
 
         if choice == ADMIN_LOGIN and hashed_pw == ADMIN_HASH:
-            view.show_message("Вы успешно вошли как администратор! Открываю файлы из архива...")
-            read.open_all_archive_files()
+            await view.show_message(
+                "Вы успешно вошли как администратор! Открываю файлы из архива..."
+            )
+            await asyncio.to_thread(read.open_all_archive_files)
             return "admin"
 
         user_found = next((u for u in users if u["username"] == choice), None)
 
         if user_found is not None:
             if user_found["password"] == hashed_pw:
-                view.show_message(f"Вы успешно вошли как {choice}!")
+                await view.show_message(f"Вы успешно вошли как {choice}!")
                 return choice
             else:
-                view.show_message("Неверный пароль!")
+                await view.show_message("Неверный пароль!")
                 return "аноним"
         else:
-            view.show_message("Пользователь не найден!")
+            await view.show_message("Пользователь не найден!")
             return "аноним"
 
     return "аноним"
 
 
-def process_order(num_adults, num_children):
+async def process_order(num_adults, num_children):
     if num_adults == 0:
-        view.show_message("Извините, мы обслуживаем людей, только если присутствуют взрослые")
+        await view.show_message(
+            "Извините, мы обслуживаем людей, только если присутствуют взрослые"
+        )
         return 0, 0
 
-    menu_data = read.load_menu_data()
+    menu_data = await asyncio.to_thread(read.load_menu_data)
     total_price = 0
     total_items_count = 0
 
     if num_children == 0:
-        view.show_menu(menu_data["adult_menu"], menu_data["drinks_menu"])
-        adult_order = view.ask_order_items("Введите через пробел или запятую номер блюд из взрослого меню, которые хотите заказать:")
-        drinks_order = view.ask_order_items("Введите через пробел или запятую номер напитков, которые хотите заказать (если не нужно, нажмите Enter):")
+        await view.show_menu(menu_data["adult_menu"], menu_data["drinks_menu"])
+        adult_order = await view.ask_order_items(
+            "Введите через пробел или запятую номер блюд из взрослого меню, которые хотите заказать:"
+        )
+        drinks_order = await view.ask_order_items(
+            "Введите через пробел или запятую номер напитков, которые хотите заказать (если не нужно, нажмите Enter):"
+        )
         kids_order = []
     else:
-        view.show_menu(menu_data["adult_menu"], menu_data["drinks_menu"], menu_data["kids_menu"])
-        adult_order = view.ask_order_items("Введите через пробел или запятую номер блюд из взрослого меню:")
-        kids_order = view.ask_order_items("Введите через пробел или запятую номер блюд из детского меню:")
-        drinks_order = view.ask_order_items("Введите через пробел или запятую номер напитков:")
+        await view.show_menu(
+            menu_data["adult_menu"],
+            menu_data["drinks_menu"],
+            menu_data["kids_menu"],
+        )
+        adult_order = await view.ask_order_items(
+            "Введите через пробел или запятую номер блюд из взрослого меню:"
+        )
+        kids_order = await view.ask_order_items(
+            "Введите через пробел или запятую номер блюд из детского меню:"
+        )
+        drinks_order = await view.ask_order_items(
+            "Введите через пробел или запятую номер напитков:"
+        )
 
     for item_id in adult_order:
         total_price += get_price(menu_data["adult_prices"], item_id)
@@ -92,16 +113,22 @@ def process_order(num_adults, num_children):
     return total_price, total_items_count
 
 
-def finalize_order(session):
+async def finalize_order(session):
     if session["adults"] > 0 and session["items_count"] > 0:
-        orders = read.read_json_from_archive("orders.json", [])
+        orders = await asyncio.to_thread(
+            read.read_json_from_archive, "orders.json", []
+        )
         new_order = {
             "user": session["user"],
             "adults": session["adults"],
             "children": session["children"],
             "total_price": session["total_price"],
-            "items_count": session["items_count"]
+            "items_count": session["items_count"],
         }
         orders.append(new_order)
-        read.write_json_to_archive("orders.json", orders)
-        view.show_order_summary(session["total_price"])
+        await asyncio.to_thread(
+            read.write_json_to_archive, "orders.json", orders
+        )
+        await view.show_order_summary(
+            session["total_price"], session["items_count"]
+        )
